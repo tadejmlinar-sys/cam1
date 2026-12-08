@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.dahuaalarmmonitor6"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "2.0-6cam"
+        versionCode = 2
+        versionName = "2.1-tapo"
     }
 
     buildTypes {

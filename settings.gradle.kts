@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "DahuaAlarmMonitor6Cam"
+rootProject.name = "DahuaTapoMonitor6Cam"
 include(":app")

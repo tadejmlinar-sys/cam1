@@ -162,7 +162,7 @@
             android:textSize="12sp" />
     </FrameLayout>
 
-    <!-- KAMERA 6 -->
+    <!-- KAMERA 6 (TAPO C560WS) -->
     <FrameLayout
         android:id="@+id/box6"
         android:layout_width="1dp"
@@ -183,7 +183,7 @@
             android:layout_gravity="top|start"
             android:background="#80000000"
             android:padding="4dp"
-            android:text="KAM 6"
+            android:text="KAM 6 (Tapo)"
             android:textColor="#FFFFFF"
             android:textSize="12sp" />
     </FrameLayout>

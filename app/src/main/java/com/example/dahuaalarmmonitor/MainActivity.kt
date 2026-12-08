@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.util.Base64
 import android.view.GestureDetector
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -27,12 +28,20 @@ import com.burgstaller.okhttp.digest.CachingAuthenticator
 import com.burgstaller.okhttp.digest.Credentials
 import com.burgstaller.okhttp.digest.DigestAuthenticator
 import kotlinx.coroutines.*
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -41,6 +50,7 @@ data class CameraConfig(
     val ip: String,
     val user: String,
     val pass: String,
+    val isTapo: Boolean = false,
     val channel: Int = 1
 )
 
@@ -208,9 +218,14 @@ class MainActivity : AppCompatActivity() {
 
         cameras.forEachIndexed { index, config ->
             if (config.ip.isNotBlank()) {
-                cameraLabels[index].text = "KAM ${index + 1} (${config.ip})"
+                val tag = if (config.isTapo) "Tapo - " else ""
+                cameraLabels[index].text = "KAM ${index + 1} ($tag${config.ip})"
                 setupVideoPlayer(index, config)
-                startMotionListener(index, config)
+                if (config.isTapo) {
+                    startTapoOnvifMotionListener(index, config)
+                } else {
+                    startDahuaMotionListener(index, config)
+                }
             } else {
                 cameraLabels[index].text = "KAM ${index + 1} (Ni nastavljena)"
             }
@@ -265,7 +280,12 @@ class MainActivity : AppCompatActivity() {
         val player = MediaPlayer(vlc)
         player.attachViews(videoLayouts[index], null, false, false)
 
-        val rtspUrl = "rtsp://${config.user}:${config.pass}@${config.ip}:554/cam/realmonitor?channel=${config.channel}&subtype=1"
+        val rtspUrl = if (config.isTapo) {
+            "rtsp://${config.user}:${config.pass}@${config.ip}:554/stream2"
+        } else {
+            "rtsp://${config.user}:${config.pass}@${config.ip}:554/cam/realmonitor?channel=${config.channel}&subtype=1"
+        }
+
         val media = Media(vlc, Uri.parse(rtspUrl)).apply {
             setHWDecoderEnabled(true, false)
         }
@@ -274,7 +294,7 @@ class MainActivity : AppCompatActivity() {
         mediaPlayers.add(player)
     }
 
-    private fun startMotionListener(cameraIndex: Int, config: CameraConfig) {
+    private fun startDahuaMotionListener(cameraIndex: Int, config: CameraConfig) {
         val authenticator = DigestAuthenticator(Credentials(config.user, config.pass))
         val authCache = ConcurrentHashMap<String, CachingAuthenticator>()
 
@@ -311,6 +331,107 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun startTapoOnvifMotionListener(cameraIndex: Int, config: CameraConfig) {
+        val client = OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+
+        val onvifServiceUrl = "http://${config.ip}:2020/onvif/service"
+        val soapMediaType = "application/soap+xml; charset=utf-8".toMediaType()
+        var wasMotionActive = false
+
+        appScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                try {
+                    val createSubXml = buildOnvifSoapEnvelope(
+                        config.user,
+                        config.pass,
+                        "<tev:CreatePullPointSubscription xmlns:tev=\"http://www.onvif.org/ver10/events/wsdl\"><tev:InitialTerminationTime>PT60S</tev:InitialTerminationTime></tev:CreatePullPointSubscription>"
+                    )
+                    val subReq = Request.Builder()
+                        .url(onvifServiceUrl)
+                        .post(createSubXml.toRequestBody(soapMediaType))
+                        .build()
+
+                    var pullUrl = onvifServiceUrl
+                    client.newCall(subReq).execute().use { resp ->
+                        val body = resp.body?.string() ?: ""
+                        val addrRegex = Regex("<[^:>]*:?Address[^>]*>(http[^<]+)</[^:>]*:?Address>")
+                        val match = addrRegex.find(body)
+                        if (match != null) {
+                            pullUrl = match.groupValues[1].trim()
+                        }
+                    }
+
+                    repeat(15) {
+                        if (!isActive) return@repeat
+                        val pullXml = buildOnvifSoapEnvelope(
+                            config.user,
+                            config.pass,
+                            "<tev:PullMessages xmlns:tev=\"http://www.onvif.org/ver10/events/wsdl\"><tev:Timeout>PT2S</tev:Timeout><tev:MessageLimit>10</tev:MessageLimit></tev:PullMessages>"
+                        )
+                        val pullReq = Request.Builder()
+                            .url(pullUrl)
+                            .post(pullXml.toRequestBody(soapMediaType))
+                            .build()
+
+                        client.newCall(pullReq).execute().use { resp ->
+                            if (!resp.isSuccessful) throw Exception("ONVIF pull error")
+                            val body = resp.body?.string() ?: ""
+                            val isMotionNow = body.contains("IsMotion\" Value=\"true\"", ignoreCase = true) ||
+                                    body.contains("State\" Value=\"true\"", ignoreCase = true)
+
+                            if (isMotionNow && !wasMotionActive) {
+                                withContext(Dispatchers.Main) {
+                                    onMotionDetected(cameraIndex)
+                                }
+                            }
+                            if (body.contains("IsMotion", ignoreCase = true) || body.contains("RuleEngine", ignoreCase = true)) {
+                                wasMotionActive = isMotionNow
+                            }
+                        }
+                        delay(1000)
+                    }
+                } catch (_: Exception) {
+                    wasMotionActive = false
+                    delay(5000)
+                }
+            }
+        }
+    }
+
+    private fun buildOnvifSoapEnvelope(user: String, pass: String, bodyContent: String): String {
+        val nonceBytes = ByteArray(16)
+        SecureRandom().nextBytes(nonceBytes)
+        val nonceBase64 = Base64.encodeToString(nonceBytes, Base64.NO_WRAP)
+
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+        sdf.timeZone = TimeZone.getTimeZone("UTC")
+        val created = sdf.format(Date())
+
+        val sha1 = MessageDigest.getInstance("SHA-1")
+        sha1.update(nonceBytes)
+        sha1.update(created.toByteArray(Charsets.UTF_8))
+        sha1.update(pass.toByteArray(Charsets.UTF_8))
+        val digestBase64 = Base64.encodeToString(sha1.digest(), Base64.NO_WRAP)
+
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+            "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\">\n" +
+            "  <s:Header>\n" +
+            "    <Security s:mustUnderstand=\"1\" xmlns=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\">\n" +
+            "      <UsernameToken>\n" +
+            "        <Username>$user</Username>\n" +
+            "        <Password Type=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest\">$digestBase64</Password>\n" +
+            "        <Nonce EncodingType=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary\">$nonceBase64</Nonce>\n" +
+            "        <Created xmlns=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\">$created</Created>\n" +
+            "      </UsernameToken>\n" +
+            "    </Security>\n" +
+            "  </s:Header>\n" +
+            "  <s:Body>$bodyContent</s:Body>\n" +
+            "</s:Envelope>"
     }
 
     private fun showSettingsDialog() {
@@ -350,12 +471,12 @@ class MainActivity : AppCompatActivity() {
 
         for (i in 0 until totalCameras) {
             ipFields[i].setText(prefs.getString("ip_$i", ""))
-            userFields[i].setText(prefs.getString("user_$i", "admin"))
+            userFields[i].setText(prefs.getString("user_$i", if (i == 5) "" else "admin"))
             passFields[i].setText(prefs.getString("pass_$i", ""))
         }
 
         AlertDialog.Builder(this)
-            .setTitle("Nastavitve 6 Dahua kamer")
+            .setTitle("Nastavitve 6 kamer (1-5 Dahua, 6 Tapo)")
             .setView(dialogView)
             .setPositiveButton("Shrani in poveži") { _, _ ->
                 val editor = prefs.edit()
@@ -392,7 +513,8 @@ class MainActivity : AppCompatActivity() {
             CameraConfig(
                 ip = prefs.getString("ip_$i", "") ?: "",
                 user = prefs.getString("user_$i", "admin") ?: "admin",
-                pass = prefs.getString("pass_$i", "") ?: ""
+                pass = prefs.getString("pass_$i", "") ?: "",
+                isTapo = (i == 5)
             )
         }
     }
@@ -463,25 +585,25 @@ class MainActivity : AppCompatActivity() {
                 box.elevation = 2f
 
                 when (quadrant) {
-                    0 -> { // Zgoraj levo
+                    0 -> {
                         set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
                         set.connect(id, ConstraintSet.BOTTOM, R.id.guidelineH, ConstraintSet.TOP)
                         set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
                         set.connect(id, ConstraintSet.END, R.id.guidelineV, ConstraintSet.START)
                     }
-                    1 -> { // Zgoraj desno
+                    1 -> {
                         set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
                         set.connect(id, ConstraintSet.BOTTOM, R.id.guidelineH, ConstraintSet.TOP)
                         set.connect(id, ConstraintSet.START, R.id.guidelineV, ConstraintSet.END)
                         set.connect(id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
                     }
-                    2 -> { // Spodaj levo
+                    2 -> {
                         set.connect(id, ConstraintSet.TOP, R.id.guidelineH, ConstraintSet.BOTTOM)
                         set.connect(id, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM)
                         set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
                         set.connect(id, ConstraintSet.END, R.id.guidelineV, ConstraintSet.START)
                     }
-                    3 -> { // Spodaj desno
+                    3 -> {
                         set.connect(id, ConstraintSet.TOP, R.id.guidelineH, ConstraintSet.BOTTOM)
                         set.connect(id, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM)
                         set.connect(id, ConstraintSet.START, R.id.guidelineV, ConstraintSet.END)
@@ -489,7 +611,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } else {
-                // Preostali 2 kameri ostaneta aktivni v ozadju (1x1 px), da je preklop hipen
                 set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP, 0)
                 set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, 0)
                 set.constrainWidth(id, 1)
