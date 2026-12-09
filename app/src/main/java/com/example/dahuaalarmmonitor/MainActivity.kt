@@ -10,7 +10,9 @@ import android.util.Base64
 import android.view.GestureDetector
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -273,8 +275,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupVideoPlayer(index: Int, config: CameraConfig) {
-        // Za Dahua uporabimo programsko dekodiranje (--avcodec-hw=none), ker strojni dekoder na tablicah
-        // pogosto zamrzne ob 5+ hkratnih H.264/H.265 tokovih ali ob spremembi velikosti iz 1x1 v mrežo!
         val vlcOptions = if (config.isTapo) {
             arrayListOf(
                 "--network-caching=300",
@@ -311,7 +311,6 @@ class MainActivity : AppCompatActivity() {
         player.media = media
         mediaPlayers[index] = player
 
-        // Avtomatsko ponovno povezovanje, če se tok ustavi ali zamrzne
         player.setEventListener { event ->
             if (event.type == MediaPlayer.Event.EncounteredError || event.type == MediaPlayer.Event.EndReached) {
                 appScope.launch {
@@ -569,8 +568,6 @@ class MainActivity : AppCompatActivity() {
         cameraBoxes.forEachIndexed { index, box ->
             val id = box.id
             set.clear(id)
-            // Vse kamere ohranijo polno velikost kvadranta (brez 1x1 px krčenja, ki zamrzne Dahua sliko),
-            // izbrano kamero pa raztegnemo čez celoten zaslon in dvignemo na vrh (elevation = 5f)
             if (index == cameraIndex) {
                 set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP, 0)
                 set.connect(id, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM, 0)
@@ -578,6 +575,7 @@ class MainActivity : AppCompatActivity() {
                 set.connect(id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END, 0)
                 box.elevation = 5f
                 box.alpha = 1f
+                setSurfaceZOrder(box, isTop = true)
             } else {
                 set.constrainWidth(id, 0)
                 set.constrainHeight(id, 0)
@@ -587,9 +585,14 @@ class MainActivity : AppCompatActivity() {
                 set.connect(id, ConstraintSet.END, R.id.guidelineV, ConstraintSet.START)
                 box.elevation = 0f
                 box.alpha = 0f
+                setSurfaceZOrder(box, isTop = false)
             }
         }
         set.applyTo(rootLayout)
+
+        // Z-vrstni red prikaza v Androidu določa tudi zaporedje otrok (bringToFront)
+        cameraBoxes[cameraIndex].bringToFront()
+        findViewById<ImageButton>(R.id.btnSettings).bringToFront()
 
         resetViewJob?.cancel()
         if (autoReset) {
@@ -625,6 +628,7 @@ class MainActivity : AppCompatActivity() {
             if (quadrant != -1) {
                 box.elevation = 3f
                 box.alpha = 1f
+                setSurfaceZOrder(box, isTop = true)
                 when (quadrant) {
                     0 -> {
                         set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
@@ -652,10 +656,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } else {
-                // Skrite kamere ohranijo velikost 1/4 zaslona pod vidnimi kamerami (elevation = 0f),
-                // da se njihova video površina ne krči na 1x1 piksel in se slika neprekinjeno osvežuje!
                 box.elevation = 0f
                 box.alpha = 0f
+                setSurfaceZOrder(box, isTop = false)
                 set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
                 set.connect(id, ConstraintSet.BOTTOM, R.id.guidelineH, ConstraintSet.TOP)
                 set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
@@ -663,6 +666,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
         set.applyTo(rootLayout)
+
+        // Vidne 4 kamere postavimo v ospredje pred skrite 2, da SurfaceView ne prebija skozi
+        visibleIndices.forEach { idx ->
+            cameraBoxes[idx].bringToFront()
+        }
+        findViewById<ImageButton>(R.id.btnSettings).bringToFront()
+    }
+
+    // Rekurzivno poišče SurfaceView znotraj VLCVideoLayout in preklopi njegov Z-sloj (MediaOverlay),
+    // kar prepreči, da bi zadnja kamera v XML (KAM 6 - Tapo) prekrila kamere 1-5 ob povečavi!
+    private fun setSurfaceZOrder(view: View, isTop: Boolean) {
+        if (view is SurfaceView) {
+            view.setZOrderMediaOverlay(isTop)
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                setSurfaceZOrder(view.getChildAt(i), isTop)
+            }
+        }
     }
 
     private fun wakeUpScreen() {
