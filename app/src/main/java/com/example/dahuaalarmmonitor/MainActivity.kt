@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
 
     private val totalCameras = 6
     private val vlcInstances = mutableListOf<LibVLC>()
-    private val mediaPlayers = mutableListOf<MediaPlayer>()
+    private val mediaPlayers = arrayOfNulls<MediaPlayer>(6)
     private lateinit var videoLayouts: List<VLCVideoLayout>
     private lateinit var cameraBoxes: List<FrameLayout>
     private lateinit var cameraLabels: List<TextView>
@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private var rotationOffset = 0
     private var alarmDisplayDurationMs = 30_000L
     private var rotationIntervalMs = 3_000L
+    private var currentConfigs: List<CameraConfig> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -212,6 +213,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startAllCameras(cameras: List<CameraConfig>) {
         stopAllCameras()
+        currentConfigs = cameras
         appScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
         rotationOffset = 0
         resetToGridView()
@@ -251,14 +253,16 @@ class MainActivity : AppCompatActivity() {
         rotationJob?.cancel()
         resetViewJob?.cancel()
         appScope.cancel()
-        mediaPlayers.forEach {
-            try {
-                it.stop()
-                it.detachViews()
-                it.release()
-            } catch (_: Exception) {}
+        for (i in 0 until totalCameras) {
+            mediaPlayers[i]?.let {
+                try {
+                    it.stop()
+                    it.detachViews()
+                    it.release()
+                } catch (_: Exception) {}
+            }
+            mediaPlayers[i] = null
         }
-        mediaPlayers.clear()
 
         vlcInstances.forEach {
             try {
@@ -269,11 +273,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupVideoPlayer(index: Int, config: CameraConfig) {
-        val vlcOptions = arrayListOf(
-            "--network-caching=250",
-            "--rtsp-tcp",
-            "--no-audio"
-        )
+        // Za Dahua uporabimo programsko dekodiranje (--avcodec-hw=none), ker strojni dekoder na tablicah
+        // pogosto zamrzne ob 5+ hkratnih H.264/H.265 tokovih ali ob spremembi velikosti iz 1x1 v mrežo!
+        val vlcOptions = if (config.isTapo) {
+            arrayListOf(
+                "--network-caching=300",
+                "--rtsp-tcp",
+                "--no-audio"
+            )
+        } else {
+            arrayListOf(
+                "--network-caching=400",
+                "--rtsp-tcp",
+                "--no-audio",
+                "--avcodec-hw=none"
+            )
+        }
         val vlc = LibVLC(this, vlcOptions)
         vlcInstances.add(vlc)
 
@@ -287,11 +302,31 @@ class MainActivity : AppCompatActivity() {
         }
 
         val media = Media(vlc, Uri.parse(rtspUrl)).apply {
-            setHWDecoderEnabled(true, false)
+            if (config.isTapo) {
+                setHWDecoderEnabled(true, false)
+            } else {
+                setHWDecoderEnabled(false, false)
+            }
         }
         player.media = media
+        mediaPlayers[index] = player
+
+        // Avtomatsko ponovno povezovanje, če se tok ustavi ali zamrzne
+        player.setEventListener { event ->
+            if (event.type == MediaPlayer.Event.EncounteredError || event.type == MediaPlayer.Event.EndReached) {
+                appScope.launch {
+                    delay(3000)
+                    if (isActive && mediaPlayers[index] == player) {
+                        try {
+                            player.stop()
+                            player.play()
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
+
         player.play()
-        mediaPlayers.add(player)
     }
 
     private fun startDahuaMotionListener(cameraIndex: Int, config: CameraConfig) {
@@ -534,18 +569,24 @@ class MainActivity : AppCompatActivity() {
         cameraBoxes.forEachIndexed { index, box ->
             val id = box.id
             set.clear(id)
+            // Vse kamere ohranijo polno velikost kvadranta (brez 1x1 px krčenja, ki zamrzne Dahua sliko),
+            // izbrano kamero pa raztegnemo čez celoten zaslon in dvignemo na vrh (elevation = 5f)
             if (index == cameraIndex) {
                 set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP, 0)
                 set.connect(id, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM, 0)
                 set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, 0)
                 set.connect(id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END, 0)
                 box.elevation = 5f
+                box.alpha = 1f
             } else {
-                set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP, 0)
-                set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, 0)
-                set.constrainWidth(id, 1)
-                set.constrainHeight(id, 1)
+                set.constrainWidth(id, 0)
+                set.constrainHeight(id, 0)
+                set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
+                set.connect(id, ConstraintSet.BOTTOM, R.id.guidelineH, ConstraintSet.TOP)
+                set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
+                set.connect(id, ConstraintSet.END, R.id.guidelineV, ConstraintSet.START)
                 box.elevation = 0f
+                box.alpha = 0f
             }
         }
         set.applyTo(rootLayout)
@@ -573,17 +614,17 @@ class MainActivity : AppCompatActivity() {
         cameraBoxes.forEachIndexed { index, box ->
             val id = box.id
             set.clear(id)
+            set.constrainWidth(id, 0)
+            set.constrainHeight(id, 0)
+            set.setMargin(id, ConstraintSet.START, 2)
+            set.setMargin(id, ConstraintSet.END, 2)
+            set.setMargin(id, ConstraintSet.TOP, 2)
+            set.setMargin(id, ConstraintSet.BOTTOM, 2)
+
             val quadrant = visibleIndices.indexOf(index)
-
             if (quadrant != -1) {
-                set.constrainWidth(id, 0)
-                set.constrainHeight(id, 0)
-                set.setMargin(id, ConstraintSet.START, 2)
-                set.setMargin(id, ConstraintSet.END, 2)
-                set.setMargin(id, ConstraintSet.TOP, 2)
-                set.setMargin(id, ConstraintSet.BOTTOM, 2)
-                box.elevation = 2f
-
+                box.elevation = 3f
+                box.alpha = 1f
                 when (quadrant) {
                     0 -> {
                         set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
@@ -611,11 +652,14 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } else {
-                set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP, 0)
-                set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, 0)
-                set.constrainWidth(id, 1)
-                set.constrainHeight(id, 1)
+                // Skrite kamere ohranijo velikost 1/4 zaslona pod vidnimi kamerami (elevation = 0f),
+                // da se njihova video površina ne krči na 1x1 piksel in se slika neprekinjeno osvežuje!
                 box.elevation = 0f
+                box.alpha = 0f
+                set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
+                set.connect(id, ConstraintSet.BOTTOM, R.id.guidelineH, ConstraintSet.TOP)
+                set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
+                set.connect(id, ConstraintSet.END, R.id.guidelineV, ConstraintSet.START)
             }
         }
         set.applyTo(rootLayout)
