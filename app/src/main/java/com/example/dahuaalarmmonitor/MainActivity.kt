@@ -75,10 +75,18 @@ class MainActivity : AppCompatActivity() {
 
     private var isFullScreenSingle = false
     private var currentSingleCameraIndex = 0
-    private var rotationOffset = 0
     private var alarmDisplayDurationMs = 30_000L
     private var rotationIntervalMs = 3_000L
     private var currentConfigs: List<CameraConfig> = emptyList()
+
+    // Kvadranti:
+    // 0 = zgoraj levo (VEDNO KAM 1 -> indeks 0)
+    // 1 = zgoraj desno (izmenjujejo se KAM 3, 4, 5, 6)
+    // 2 = spodaj levo (VEDNO KAM 2 -> indeks 1)
+    // 3 = spodaj desno (izmenjujejo se KAM 3, 4, 5, 6)
+    private val gridSlots = intArrayOf(0, 2, 1, 3)
+    private val rightWaitingQueue = ArrayDeque<Int>(listOf(4, 5))
+    private var replaceTopRightNext = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -137,7 +145,7 @@ class MainActivity : AppCompatActivity() {
                 if (isFullScreenSingle) {
                     resetToGridView()
                 } else {
-                    val camIndex = (rotationOffset + touchedQuadrant) % totalCameras
+                    val camIndex = gridSlots[touchedQuadrant]
                     showSingleCamera(camIndex, autoReset = false)
                 }
                 return true
@@ -161,14 +169,14 @@ class MainActivity : AppCompatActivity() {
                         val nextIndex = if (isFullScreenSingle) {
                             (currentSingleCameraIndex + 1) % totalCameras
                         } else {
-                            (rotationOffset + touchedQuadrant + 1) % totalCameras
+                            (gridSlots[touchedQuadrant] + 1) % totalCameras
                         }
                         showSingleCamera(nextIndex, autoReset = false)
                     } else {
                         val prevIndex = if (isFullScreenSingle) {
                             (currentSingleCameraIndex + totalCameras - 1) % totalCameras
                         } else {
-                            (rotationOffset + touchedQuadrant + totalCameras - 1) % totalCameras
+                            (gridSlots[touchedQuadrant] + totalCameras - 1) % totalCameras
                         }
                         showSingleCamera(prevIndex, autoReset = false)
                     }
@@ -202,10 +210,10 @@ class MainActivity : AppCompatActivity() {
             val isRight = ev.x > rootLayout.width / 2f
             val isBottom = ev.y > rootLayout.height / 2f
             touchedQuadrant = when {
-                !isBottom && !isRight -> 0
-                !isBottom && isRight -> 1
-                isBottom && !isRight -> 2
-                else -> 3
+                !isBottom && !isRight -> 0 // Zgoraj levo (KAM 1)
+                !isBottom && isRight -> 1  // Zgoraj desno
+                isBottom && !isRight -> 2  // Spodaj levo (KAM 2)
+                else -> 3                  // Spodaj desno
             }
         }
 
@@ -213,11 +221,25 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun resetRotationState() {
+        // Leva stolpca sta vedno fiksna:
+        gridSlots[0] = 0 // Zgoraj levo = KAM 1
+        gridSlots[2] = 1 // Spodaj levo = KAM 2
+
+        // Desna stolpca začneta s KAM 3 in KAM 4, v čakalni vrsti sta KAM 5 in KAM 6:
+        gridSlots[1] = 2 // Zgoraj desno = KAM 3
+        gridSlots[3] = 3 // Spodaj desno = KAM 4
+        rightWaitingQueue.clear()
+        rightWaitingQueue.addLast(4) // KAM 5
+        rightWaitingQueue.addLast(5) // KAM 6
+        replaceTopRightNext = true
+    }
+
     private fun startAllCameras(cameras: List<CameraConfig>) {
         stopAllCameras()
         currentConfigs = cameras
         appScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-        rotationOffset = 0
+        resetRotationState()
         resetToGridView()
 
         cameras.forEachIndexed { index, config ->
@@ -244,8 +266,16 @@ class MainActivity : AppCompatActivity() {
             while (isActive) {
                 delay(rotationIntervalMs)
                 if (!isFullScreenSingle) {
-                    rotationOffset = (rotationOffset + 1) % totalCameras
-                    applyGridLayout(rotationOffset)
+                    // KAM 1 (slot 0) in KAM 2 (slot 2) ostaneta popolnoma fiksni na levi strani.
+                    // Izmenično se menja samo EN desni kvadrat naenkrat (slot 1 ali slot 3) med KAM 3, 4, 5 in 6:
+                    val targetSlot = if (replaceTopRightNext) 1 else 3
+                    val incomingCam = rightWaitingQueue.removeFirst()
+                    val outgoingCam = gridSlots[targetSlot]
+                    gridSlots[targetSlot] = incomingCam
+                    rightWaitingQueue.addLast(outgoingCam)
+
+                    replaceTopRightNext = !replaceTopRightNext
+                    applyGridLayout()
                 }
             }
         }
@@ -510,7 +540,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         AlertDialog.Builder(this)
-            .setTitle("Nastavitve 6 kamer (1-5 Dahua, 6 Tapo)")
+            .setTitle("Nastavitve 6 kamer (1-2 fiksni levo, 3-6 desno)")
             .setView(dialogView)
             .setPositiveButton("Shrani in poveži") { _, _ ->
                 val editor = prefs.edit()
@@ -590,7 +620,6 @@ class MainActivity : AppCompatActivity() {
         }
         set.applyTo(rootLayout)
 
-        // Z-vrstni red prikaza v Androidu določa tudi zaporedje otrok (bringToFront)
         cameraBoxes[cameraIndex].bringToFront()
         findViewById<ImageButton>(R.id.btnSettings).bringToFront()
 
@@ -605,12 +634,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun resetToGridView() {
         isFullScreenSingle = false
-        applyGridLayout(rotationOffset)
+        applyGridLayout()
     }
 
-    private fun applyGridLayout(offset: Int) {
-        val visibleIndices = (0..3).map { (offset + it) % totalCameras }
-
+    private fun applyGridLayout() {
         val set = ConstraintSet()
         set.clone(rootLayout)
 
@@ -624,31 +651,31 @@ class MainActivity : AppCompatActivity() {
             set.setMargin(id, ConstraintSet.TOP, 2)
             set.setMargin(id, ConstraintSet.BOTTOM, 2)
 
-            val quadrant = visibleIndices.indexOf(index)
+            val quadrant = gridSlots.indexOf(index)
             if (quadrant != -1) {
                 box.elevation = 3f
                 box.alpha = 1f
                 setSurfaceZOrder(box, isTop = true)
                 when (quadrant) {
-                    0 -> {
+                    0 -> { // Zgoraj levo (KAM 1)
                         set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
                         set.connect(id, ConstraintSet.BOTTOM, R.id.guidelineH, ConstraintSet.TOP)
                         set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
                         set.connect(id, ConstraintSet.END, R.id.guidelineV, ConstraintSet.START)
                     }
-                    1 -> {
+                    1 -> { // Zgoraj desno
                         set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
                         set.connect(id, ConstraintSet.BOTTOM, R.id.guidelineH, ConstraintSet.TOP)
                         set.connect(id, ConstraintSet.START, R.id.guidelineV, ConstraintSet.END)
                         set.connect(id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
                     }
-                    2 -> {
+                    2 -> { // Spodaj levo (KAM 2)
                         set.connect(id, ConstraintSet.TOP, R.id.guidelineH, ConstraintSet.BOTTOM)
                         set.connect(id, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM)
                         set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
                         set.connect(id, ConstraintSet.END, R.id.guidelineV, ConstraintSet.START)
                     }
-                    3 -> {
+                    3 -> { // Spodaj desno
                         set.connect(id, ConstraintSet.TOP, R.id.guidelineH, ConstraintSet.BOTTOM)
                         set.connect(id, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM)
                         set.connect(id, ConstraintSet.START, R.id.guidelineV, ConstraintSet.END)
@@ -661,21 +688,18 @@ class MainActivity : AppCompatActivity() {
                 setSurfaceZOrder(box, isTop = false)
                 set.connect(id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
                 set.connect(id, ConstraintSet.BOTTOM, R.id.guidelineH, ConstraintSet.TOP)
-                set.connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
-                set.connect(id, ConstraintSet.END, R.id.guidelineV, ConstraintSet.START)
+                set.connect(id, ConstraintSet.START, R.id.guidelineV, ConstraintSet.END)
+                set.connect(id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
             }
         }
         set.applyTo(rootLayout)
 
-        // Vidne 4 kamere postavimo v ospredje pred skrite 2, da SurfaceView ne prebija skozi
-        visibleIndices.forEach { idx ->
+        gridSlots.forEach { idx ->
             cameraBoxes[idx].bringToFront()
         }
         findViewById<ImageButton>(R.id.btnSettings).bringToFront()
     }
 
-    // Rekurzivno poišče SurfaceView znotraj VLCVideoLayout in preklopi njegov Z-sloj (MediaOverlay),
-    // kar prepreči, da bi zadnja kamera v XML (KAM 6 - Tapo) prekrila kamere 1-5 ob povečavi!
     private fun setSurfaceZOrder(view: View, isTop: Boolean) {
         if (view is SurfaceView) {
             view.setZOrderMediaOverlay(isTop)

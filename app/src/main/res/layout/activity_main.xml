@@ -56,10 +56,10 @@
         android:layout_height="0dp"
         android:layout_margin="1dp"
         android:background="#111111"
-        app:layout_constraintBottom_toTopOf="@+id/guidelineH"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@+id/guidelineV"
-        app:layout_constraintTop_toTopOf="parent">
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toStartOf="@+id/guidelineV"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/guidelineH">
 
         <org.videolan.libvlc.util.VLCVideoLayout
             android:id="@+id/cam2"
@@ -85,10 +85,10 @@
         android:layout_height="0dp"
         android:layout_margin="1dp"
         android:background="#111111"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toStartOf="@+id/guidelineV"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@+id/guidelineH">
+        app:layout_constraintBottom_toTopOf="@+id/guidelineH"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@+id/guidelineV"
+        app:layout_constraintTop_toTopOf="parent">
 
         <org.videolan.libvlc.util.VLCVideoLayout
             android:id="@+id/cam3"
@@ -144,8 +144,8 @@
         android:layout_margin="1dp"
         android:background="#111111"
         app:layout_constraintBottom_toTopOf="@+id/guidelineH"
-        app:layout_constraintEnd_toStartOf="@+id/guidelineV"
-        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@+id/guidelineV"
         app:layout_constraintTop_toTopOf="parent">
 
         <org.videolan.libvlc.util.VLCVideoLayout
@@ -172,10 +172,10 @@
         android:layout_height="0dp"
         android:layout_margin="1dp"
         android:background="#111111"
-        app:layout_constraintBottom_toTopOf="@+id/guidelineH"
+        app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toEndOf="@+id/guidelineV"
-        app:layout_constraintTop_toTopOf="parent">
+        app:layout_constraintTop_toBottomOf="@+id/guidelineH">
 
         <org.videolan.libvlc.util.VLCVideoLayout
             android:id="@+id/cam6"

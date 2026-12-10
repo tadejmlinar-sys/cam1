@@ -26,7 +26,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Interval menjavanja 4 kamer v mreži (sekunde):"
+            android:text="Interval menjavanja desnih kamer (sekunde):"
             android:textStyle="bold" />
 
         <EditText
@@ -37,37 +37,37 @@
             android:inputType="number" />
 
         <!-- KAMERA 1 -->
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 1 (Dahua)" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 1 (Dahua - Fiksna zgoraj levo)" android:textStyle="bold" />
         <EditText android:id="@+id/etIp1" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="IP naslov (npr. 192.168.1.101)" />
         <EditText android:id="@+id/etUser1" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Uporabnik (npr. admin)" />
         <EditText android:id="@+id/etPass1" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Geslo" android:inputType="textPassword" />
 
         <!-- KAMERA 2 -->
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 2 (Dahua)" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 2 (Dahua - Fiksna spodaj levo)" android:textStyle="bold" />
         <EditText android:id="@+id/etIp2" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="IP naslov (npr. 192.168.1.102)" />
         <EditText android:id="@+id/etUser2" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Uporabnik (npr. admin)" />
         <EditText android:id="@+id/etPass2" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Geslo" android:inputType="textPassword" />
 
         <!-- KAMERA 3 -->
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 3 (Dahua)" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 3 (Dahua - Desna stran)" android:textStyle="bold" />
         <EditText android:id="@+id/etIp3" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="IP naslov (npr. 192.168.1.103)" />
         <EditText android:id="@+id/etUser3" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Uporabnik (npr. admin)" />
         <EditText android:id="@+id/etPass3" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Geslo" android:inputType="textPassword" />
 
         <!-- KAMERA 4 -->
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 4 (Dahua)" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 4 (Dahua - Desna stran)" android:textStyle="bold" />
         <EditText android:id="@+id/etIp4" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="IP naslov (npr. 192.168.1.104)" />
         <EditText android:id="@+id/etUser4" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Uporabnik (npr. admin)" />
         <EditText android:id="@+id/etPass4" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Geslo" android:inputType="textPassword" />
 
         <!-- KAMERA 5 -->
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 5 (Dahua)" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 5 (Dahua - Desna stran)" android:textStyle="bold" />
         <EditText android:id="@+id/etIp5" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="IP naslov (npr. 192.168.1.105)" />
         <EditText android:id="@+id/etUser5" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Uporabnik (npr. admin)" />
         <EditText android:id="@+id/etPass5" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Geslo" android:inputType="textPassword" />
 
         <!-- KAMERA 6 (TAPO C560WS) -->
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 6 (Tapo C560WS - Camera Account)" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Kamera 6 (Tapo C560WS - Desna stran)" android:textStyle="bold" />
         <EditText android:id="@+id/etIp6" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="IP naslov Tapo (npr. 192.168.1.120)" />
         <EditText android:id="@+id/etUser6" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Tapo Camera Account uporabnik" />
         <EditText android:id="@+id/etPass6" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Tapo Camera Account geslo" android:inputType="textPassword" />
