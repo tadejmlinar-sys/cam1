@@ -2,10 +2,12 @@ package com.example.dahuaalarmmonitor
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.provider.Settings
 import android.util.Base64
 import android.view.GestureDetector
 import android.view.LayoutInflater
@@ -99,6 +101,10 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(R.layout.activity_main)
         hideSystemUI()
+
+        // Zaženi storitev v ozadju za samodejni zagon ob prebujanju iz spanja / Family Linka
+        startAutoWakeService()
+        checkOverlayPermission()
 
         rootLayout = findViewById(R.id.rootLayout)
 
@@ -194,6 +200,51 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        hideSystemUI()
+        // Če se je aplikacija ponovno odprla po spanju/zaklepu Family Linka, osveži povezave
+        if (currentConfigs.isNotEmpty() && mediaPlayers.all { it == null }) {
+            startAllCameras(currentConfigs)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemUI()
+    }
+
+    private fun startAutoWakeService() {
+        val serviceIntent = Intent(this, AutoWakeService::class.java)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun checkOverlayPermission() {
+        if (!Settings.canDrawOverlays(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Dovoljenje za samodejni zagon")
+                .setMessage("Da se bo aplikacija zjutraj ob odklepu (Family Link) ali zbujanju tablice sama odprla na zaslon, ji v naslednjem koraku vklopite dovoljenje 'Prikaz nad drugimi aplikacijami'.")
+                .setPositiveButton("Odpri nastavitve") { _, _ ->
+                    try {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                        startActivity(intent)
+                    } catch (_: Exception) {}
+                }
+                .setNegativeButton("Kasneje", null)
+                .show()
+        }
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val btnSettings = findViewById<ImageButton>(R.id.btnSettings)
         val btnLocation = IntArray(2)
@@ -222,11 +273,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resetRotationState() {
-        // Leva stolpca sta vedno fiksna:
         gridSlots[0] = 0 // Zgoraj levo = KAM 1
         gridSlots[2] = 1 // Spodaj levo = KAM 2
 
-        // Desna stolpca začneta s KAM 3 in KAM 4, v čakalni vrsti sta KAM 5 in KAM 6:
         gridSlots[1] = 2 // Zgoraj desno = KAM 3
         gridSlots[3] = 3 // Spodaj desno = KAM 4
         rightWaitingQueue.clear()
@@ -266,8 +315,6 @@ class MainActivity : AppCompatActivity() {
             while (isActive) {
                 delay(rotationIntervalMs)
                 if (!isFullScreenSingle) {
-                    // KAM 1 (slot 0) in KAM 2 (slot 2) ostaneta popolnoma fiksni na levi strani.
-                    // Izmenično se menja samo EN desni kvadrat naenkrat (slot 1 ali slot 3) med KAM 3, 4, 5 in 6:
                     val targetSlot = if (replaceTopRightNext) 1 else 3
                     val incomingCam = rightWaitingQueue.removeFirst()
                     val outgoingCam = gridSlots[targetSlot]
